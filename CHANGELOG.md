@@ -2,6 +2,14 @@
 
 Varje release får ett avsnitt `## [x.y.z] - ÅÅÅÅ-MM-DD`. Avsnittet blir releasetexten på GitHub.
 
+## [4.1.1] - 2026-12-08
+
+Säkerhetsuppdatering. Inga ändringar i funktioner och ingen manuell åtgärd behövs.
+
+- **OpenSSL är uppdaterat** till 3.5.10 i imagen. Det rättar två säkerhetshål (CVE-2026-107494 och CVE-2026-124709) som kunde användas för att överbelasta tjänster.
+- Övriga systempaket har fått Debians senaste säkerhetsrättningar.
+- FastAPI är uppdaterat till 0.165.1 och uvicorn till 0.55.0.
+
 ## [4.1.0] - 2026-11-25
 
 - **Bläddra mellan dagarna på startsidan.** Pilarna vid datumet i *Just nu* går bakåt och framåt en dag i taget. Bakåt visar hur det gick för varje tåg den dagen, framåt visar planerade avgångar och kända inställningar. *I dag* går tillbaka till läget just nu. Hur långt bakåt det går följer vald period – med *Allt* går hela historiken att bläddra igenom.
