@@ -3,7 +3,7 @@
 Överlämning mellan chattsessioner. Läs den här filen och `CLAUDE.md` först i en ny session,
 och uppdatera filen när något viktigt ändras (direkt till `main`, utan PR och release).
 
-*Senast uppdaterad: 2026-11-25, efter release v4.1.0.*
+*Senast uppdaterad: 2026-12-08, efter release v4.1.1.*
 
 ## Vad Tågkoll är
 
@@ -111,6 +111,14 @@ annars cachar gammal `app.js` efter en uppgradering (det var buggen som rättade
   ```
 
   En släppt image körs lokalt med `-e SSL_CERT_FILE=/ca.crt -v /root/.ccr/ca-bundle.crt:/ca.crt:ro`.
+- Trivy finns inte installerat; kör den som container. `--network host` behövs för proxyn, och
+  `--ignore-unfixed` ger samma urval som *Security*:
+
+  ```bash
+  docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock \
+    -v /root/.ccr/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY \
+    aquasec/trivy:latest image --quiet --scanners vuln --ignore-unfixed tagkoll
+  ```
 - `.env` finns inte i repot; skapa en lokal med API-nyckeln (fråga användaren) och ett
   testlösenord för att provköra.
 
@@ -129,6 +137,13 @@ Trafikverket sparar bara några dagar bakåt. Äldre data kom från Tågstatisti
 
 ## Releaser
 
+- **v4.1.1** (2026-12-08), släppt och kontrollerad (PR #41, Build och CodeQL gröna, Release-körning
+  48013587235 grön, GitHub-release `v4.1.1`). `docker pull` av `4.1.1` och `latest` utan inloggning:
+  samma digest sha256:36b64654f8af…, Debian 13.8. Säkerhetsrelease efter ärende #39 (nattens Security
+  7 dec): OpenSSL 3.5.9 → 3.5.10 (CVE-2026-107494, CVE-2026-124709, HIGH), rättat genom ombyggd image.
+  Tog med FastAPI 0.165.1 och uvicorn 0.55.0 från Dependabot #40, som stängdes. Trivy på släppt image:
+  0 rättningsbara fynd. Security efter releasen (48013919548) grön och stängde #39.
+  Dependabot #38 (Actions) är fortfarande öppen.
 - **v4.1.0** (2026-11-25), släppt och kontrollerad (PR #37, Build grön, Release-körning 45669044065 grön, CodeQL på main grön, GitHub-release
   `v4.1.0`). `docker pull` av `4.1.0`, `4.1`, `4` och `latest` utan inloggning: samma digest
   sha256:f9c8e6d83e8c…, Debian 13.8. Bläddra mellan dagarna på startsidan – användaren bad om det efter
