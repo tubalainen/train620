@@ -148,8 +148,10 @@ class SecurityMiddleware:
     Ren ASGI-middleware, så att storleksgränsen gäller även för anrop utan Content-Length.
     """
 
-    def __init__(self, app: ASGIApp, max_body: int, api_limiter: RateLimiter):
-        self.app, self.max_body, self.api_limiter = app, max_body, api_limiter
+    def __init__(self, app: ASGIApp, max_body: int, api_limiter: RateLimiter,
+                 body_limits: dict[str, int] | None = None):
+        self.app, self.default_max_body, self.api_limiter = app, max_body, api_limiter
+        self.body_limits = body_limits or {}  # högre gräns för enskilda POST-adresser (t.ex. import)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -158,6 +160,7 @@ class SecurityMiddleware:
         request = Request(scope)
         path, method = scope["path"], scope["method"]
         https = is_https(request)
+        max_body = self.body_limits.get(path, self.default_max_body) if method == "POST" else self.default_max_body
 
         async def wrapped_send(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -179,7 +182,7 @@ class SecurityMiddleware:
 
         # Storleksgräns
         length = request.headers.get("content-length")
-        if length is not None and (not length.isdigit() or int(length) > self.max_body):
+        if length is not None and (not length.isdigit() or int(length) > max_body):
             await reply(413, "Anropet är för stort.")
             return
 
@@ -206,7 +209,7 @@ class SecurityMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_body:
+                if received > max_body:
                     raise _TooLarge()
             return message
 

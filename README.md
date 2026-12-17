@@ -32,6 +32,11 @@ och överlever omstarter och ombyggen.
 - Äldre historik importeras på adminsidan genom att välja eller dra in en CSV-fil, eller
   klistra in rader. En rad per dag:
   `datum;försening_min;inställt`. Importerade dagar används bara där egna data saknas.
+- *Exportera och importera all data* på adminsidan laddar ner all data som en komprimerad fil
+  (`.json.gz`): tåg, insamlade hållplatslägen, importerad historik, stationsnamn, spår och
+  kostnadsmodellen. Filen kan läsas in igen, i samma eller en annan installation, antingen så att
+  den ersätter all data eller slås ihop med den som finns. Inloggningar och besöksräknaren följer
+  inte med.
 
 ## Dashboarden
 
@@ -95,7 +100,8 @@ och verktyg som `curl` räknas inte. IP-adressen läses från `CF-Connecting-IP`
   i 15 minuter, och efter 50 fel totalt per timme spärras den för alla. Sessionerna sparas på
   servern (bara som hash), gäller i 12 timmar och avslutas vid utloggning eller lösenordsbyte.
 - Alla svar har säkerhetsrubriker (CSP, skydd mot inbäddning, `nosniff` m.fl.). API:t tillåter
-  högst `API_RATE_LIMIT_PER_MINUTE` anrop per IP och minut och högst 3 MB per anrop.
+  högst `API_RATE_LIMIT_PER_MINUTE` anrop per IP och minut och högst 3 MB per anrop (60 MB för import av en
+  exportfil, som också får vara högst 400 MB uppackad).
 - Besökarens IP läses ur `CF-Connecting-IP`/`X-Forwarded-For` bara när anropet kommer från en
   betrodd proxy (`TRUSTED_PROXIES`, standard loopback och privata nät).
 - `docker-compose.yml` kör containern med skrivskyddat filsystem, utan Linux-rättigheter och med

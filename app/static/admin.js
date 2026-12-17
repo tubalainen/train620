@@ -285,6 +285,76 @@ $("import-form").addEventListener("submit", async (e) => {
   } catch (err) { showMessage(err.message); }
 });
 
+// ------------------------------------------------------- export och import
+const MAX_RESTORE_BYTES = 60 * 1024 * 1024;
+const fmtSize = (b) => b < 1024 * 1024 ? `${nf(Math.max(1, Math.round(b / 1024)))} kB` : `${(b / 1024 / 1024).toLocaleString("sv-SE", { maximumFractionDigits: 1 })} MB`;
+const TABLE_NAMES = { trains: "tåg", stations: "stationer", announcements: "hållplatslägen", imported_journeys: "importerade dagar", track_sections: "sträckor", cost_params: "ändrade schabloner" };
+let restoreFile = null;
+
+$("export-button").addEventListener("click", async (e) => {
+  const button = e.target;
+  button.disabled = true;
+  $("export-status").textContent = "Skapar exporten …";
+  try {
+    const res = await fetch("/api/admin/export", { credentials: "same-origin" });
+    if (res.status === 401) { showView("login"); throw new Error("Du har loggats ut. Logga in igen."); }
+    if (!res.ok) throw new Error("Exporten misslyckades.");
+    const blob = await res.blob();
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "tagkoll-export.json.gz";
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    $("export-status").textContent = `${name} (${fmtSize(blob.size)}) har laddats ner.`;
+  } catch (err) { $("export-status").textContent = ""; showMessage(err.message); }
+  button.disabled = false;
+});
+
+function chooseRestoreFile(file) {
+  if (!file) return;
+  const info = $("restore-info");
+  info.hidden = false;
+  restoreFile = null;
+  if (file.size > MAX_RESTORE_BYTES) info.textContent = `${file.name} är för stor (högst 60 MB).`;
+  else if (!/\.(json\.gz|gz|json)$/i.test(file.name)) info.textContent = `${file.name} ser inte ut att vara en export från Tågkoll (.json.gz).`;
+  else { restoreFile = file; info.textContent = `${file.name} – ${fmtSize(file.size)}. Välj hur den ska läsas in och klicka på Importera fil.`; }
+  $("restore-button").disabled = !restoreFile;
+}
+
+const restoreDrop = $("restore-drop");
+$("restore-file").addEventListener("change", (e) => { chooseRestoreFile(e.target.files[0]); e.target.value = ""; });
+for (const type of ["dragenter", "dragover"]) restoreDrop.addEventListener(type, (e) => { e.preventDefault(); restoreDrop.classList.add("over"); });
+for (const type of ["dragleave", "drop"]) restoreDrop.addEventListener(type, (e) => { e.preventDefault(); restoreDrop.classList.remove("over"); });
+restoreDrop.addEventListener("drop", (e) => chooseRestoreFile(e.dataTransfer.files[0]));
+
+$("restore-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!restoreFile) return;
+  const mode = document.querySelector('input[name="restore-mode"]:checked').value;
+  const question = mode === "replace"
+    ? `Ersätta ALL data med innehållet i ${restoreFile.name}? Det som finns nu tas bort. Ladda gärna ner en export först.`
+    : `Slå ihop innehållet i ${restoreFile.name} med befintlig data?`;
+  if (!confirm(question)) return;
+  const button = $("restore-button");
+  button.disabled = true;
+  $("restore-info").textContent = `Läser in ${restoreFile.name} …`;
+  try {
+    const res = await api(`/api/admin/import?mode=${mode}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: restoreFile });
+    const parts = Object.entries(res.counts).filter(([, n]) => n).map(([t, n]) => `${nf(n)} ${TABLE_NAMES[t] ?? t}`);
+    const when = res.exported_at ? ` (exporterad ${new Date(res.exported_at).toLocaleString("sv-SE", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })})` : "";
+    showMessage(`${mode === "replace" ? "All data är ersatt" : "Filen är ihopslagen med befintlig data"}${when}: ${parts.join(", ") || "inga rader"}.`, true);
+    restoreFile = null;
+    $("restore-info").hidden = true;
+    await Promise.all([loadTrains(), loadTracks(), loadCostModel()]);
+  } catch (err) {
+    $("restore-info").textContent = `${restoreFile.name} – inget har ändrats.`;
+    button.disabled = false;
+    showMessage(err.message);
+  }
+});
+
 // ---------------------------------------------------------------- radera
 $("reset-confirm").addEventListener("input", (e) => { $("reset-button").disabled = e.target.value.trim() !== "RADERA"; });
 $("reset-form").addEventListener("submit", async (e) => {
