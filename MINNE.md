@@ -3,7 +3,7 @@
 Överlämning mellan chattsessioner. Läs den här filen och `CLAUDE.md` först i en ny session,
 och uppdatera filen när något viktigt ändras (direkt till `main`, utan PR och release).
 
-*Senast uppdaterad: 2026-12-08, efter release v4.1.1.*
+*Senast uppdaterad: 2026-12-17, efter release v4.2.0.*
 
 ## Vad Tågkoll är
 
@@ -47,6 +47,12 @@ Karlstad C, SJ Snabbtåg) bevakas.
   stapelraden senare. Princip som tidigare: säg varje sak en gång, statusfärger bara för status.
 - **Admin `/admin`:** lösenordsskyddad (`ADMIN_PASSWORD`). Lägga till/ta bort tåg, *Uppdatera
   nu*, CSV-import av historik (filval, drag-och-släpp, inklistring) och *Radera allt och börja om*.
+  **Export/import (4.2.0):** `GET /api/admin/export` ger `.json.gz` (format `tagkoll-export`, version 1)
+  med `EXPORT_TABLES` (trains, stations, announcements, imported_journeys, track_sections,
+  cost_params). Inte med: sessions, visits, meta; `delay_segments` räknas om. `POST /api/admin/import
+  ?mode=replace|merge` tar rå fil (gzip eller JSON), kontrollerar allt före ändring, en transaktion
+  under `poll_lock`. `SecurityMiddleware` har `body_limits` – 60 MB bara för den adressen, 400 MB
+  uppackat. Ny tabell? Lägg till den i `EXPORT_TABLES` (höj formatversionen vid ändrad struktur).
 - **Definition:** försenat = mer än 5 min sent till slutstationen. Inställda och delvis
   inställda räknas som ej i tid.
 
@@ -137,6 +143,12 @@ Trafikverket sparar bara några dagar bakåt. Äldre data kom från Tågstatisti
 
 ## Releaser
 
+- **v4.2.0** (2026-12-17), släppt och kontrollerad (PR #44, Build och CodeQL gröna, Release-körning
+  50033676371 grön, GitHub-release `v4.2.0`). `docker pull` av `4.2.0`, `4.2`, `4` och `latest` utan
+  inloggning: samma digest sha256:a973d1210474…, funktionen finns i imagen. Export/import av all data på
+  adminsidan – användaren bad om det. Claude valde 0.x.0; användaren sa "merga och släpp". Testat med
+  testdatabas (export → radera → import ger samma radantal och statistik, felfall, ljust/mörkt/mobil,
+  härdad container). Ej provat mot riktiga data eller stor databas.
 - **v4.1.1** (2026-12-08), släppt och kontrollerad (PR #41, Build och CodeQL gröna, Release-körning
   48013587235 grön, GitHub-release `v4.1.1`). `docker pull` av `4.1.1` och `latest` utan inloggning:
   samma digest sha256:36b64654f8af…, Debian 13.8. Säkerhetsrelease efter ärende #39 (nattens Security
@@ -295,6 +307,7 @@ Användarens slutliga besked (efter flera rundor 2.1.2–2.1.5):
 
 ## Öppna punkter
 
+- 4.2.0: fråga om export och import fungerar på totoro med riktiga data (filstorlek, tid för import).
 - 4.0.0: användaren har uppgraderat och tycker att det ser bra ut. Fråga fortfarande om profilen för
   ett tåg på väg (prognosen) och stationslistan i mobilen fungerar med riktiga data. 4.1.0: användaren
   har uppgraderat totoro och bekräftat att det fungerar bra (2026-11-25). Uppspelning finns bara på dator (≥ 560 px);
