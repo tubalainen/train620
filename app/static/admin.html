@@ -15,7 +15,7 @@
       <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M9 22V11a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v11M9 16h14M12 26l2-4m6 4-2-4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
       <div>
         <h1>Tågkoll Admin</h1>
-        <p>Bevakade tåg, kostnadsmodell, import och radering</p>
+        <p>Bevakade tåg, kostnadsmodell, export, import och radering</p>
       </div>
     </div>
     <div class="sync">
@@ -105,6 +105,29 @@
           <textarea id="import-text" class="field" rows="6" placeholder="… eller klistra in rader här:&#10;2026-10-01;7;nej&#10;2026-10-02;;ja" aria-label="CSV-rader" required></textarea>
           <input id="import-source" class="field" placeholder="Källa (valfritt)" maxlength="60">
           <button type="submit">Importera</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h3>Exportera och importera all data</h3>
+        <p class="sub">Exporten är en komprimerad fil (<code>.json.gz</code>) med alla bevakade tåg, all insamlad och importerad historik, stationsnamn, spår på sträckorna och kostnadsmodellen. Spara den som säkerhetskopia eller flytta data till en annan installation. Inloggningar och besöksräknaren följer inte med.</p>
+        <div class="inline-form">
+          <button id="export-button" class="primary" type="button">Ladda ner export</button>
+          <span id="export-status" class="poll-status"></span>
+        </div>
+        <form id="restore-form" class="import-grid restore-form">
+          <label id="restore-drop" class="drop" for="restore-file">
+            <input id="restore-file" type="file" accept=".gz,.json,application/gzip,application/json">
+            <strong>Släpp en exportfil här</strong>
+            <span>eller klicka för att välja en fil</span>
+            <span id="restore-info" class="drop-info" hidden></span>
+          </label>
+          <fieldset class="choice">
+            <legend>Vid import</legend>
+            <label><input type="radio" name="restore-mode" value="replace" checked> <span><strong>Ersätt all data</strong> – allt som finns nu tas bort och ersätts med filens innehåll.</span></label>
+            <label><input type="radio" name="restore-mode" value="merge"> <span><strong>Slå ihop</strong> – behåll det som finns och lägg till filens innehåll. Där samma avgång finns i båda gäller filen.</span></label>
+          </fieldset>
+          <button id="restore-button" type="submit" disabled>Importera fil</button>
         </form>
       </section>
 

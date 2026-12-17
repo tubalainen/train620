@@ -6,6 +6,7 @@ dem i SQLite. Webbgränssnittet läser färdig statistik från /api/stats.
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import hmac
 import io
@@ -20,6 +21,7 @@ import threading
 import time
 import unicodedata
 import urllib.request
+import zlib
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -29,6 +31,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from . import cost
@@ -1307,6 +1310,139 @@ def admin_reset(body: ResetIn):
     return {"trains": [t for t in INITIAL_TRAINS if IDENT_RE.match(t)]}
 
 
+# ------------------------------------------------------------- export/import
+# Hela appens data som en gzip-komprimerad JSON-fil. delay_segments räknas om efter import och
+# följer inte med; inte heller inloggningar (sessions), besöksräknaren (visits) eller meta.
+EXPORT_FORMAT = "tagkoll-export"
+EXPORT_FORMAT_VERSION = 1
+EXPORT_TABLES = ("trains", "stations", "announcements", "imported_journeys", "track_sections", "cost_params")
+MAX_IMPORT_UPLOAD = 60 * 1024 * 1024     # komprimerad fil
+MAX_IMPORT_JSON = 400 * 1024 * 1024      # uppackad – skydd mot "zip-bomber"
+MAX_IMPORT_TEXT = 20_000                 # längsta textvärde i en cell
+
+
+def table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def build_export() -> bytes:
+    buf = io.BytesIO()
+    with db() as conn, gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=6) as gz:
+        head = {"format": EXPORT_FORMAT, "format_version": EXPORT_FORMAT_VERSION, "app_version": VERSION,
+                "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        gz.write(json.dumps(head, ensure_ascii=False)[:-1].encode() + b', "tables": {')
+        for n, table in enumerate(EXPORT_TABLES):
+            cols = table_columns(conn, table)
+            gz.write(f'{"," if n else ""}\n{json.dumps(table)}: {{"columns": {json.dumps(cols)}, "rows": ['.encode())
+            for i, row in enumerate(conn.execute(f"SELECT {', '.join(cols)} FROM {table} ORDER BY rowid")):
+                gz.write((",\n" if i else "\n").encode() + json.dumps(list(row), ensure_ascii=False).encode())
+            gz.write(b"]}")
+        gz.write(b"}}\n")
+    return buf.getvalue()
+
+
+@app.get("/api/admin/export", dependencies=admin_only)
+def export_data():
+    data = build_export()
+    name = f"tagkoll-export-{datetime.now(TZ).strftime('%Y-%m-%d-%H%M')}.json.gz"
+    log.info("Export skapad (%d byte)", len(data))
+    return Response(data, media_type="application/gzip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _unpack_import(raw: bytes) -> dict:
+    if raw[:2] == b"\x1f\x8b":
+        d = zlib.decompressobj(wbits=31)
+        try:
+            raw = d.decompress(raw, MAX_IMPORT_JSON)
+        except zlib.error:
+            raise HTTPException(422, "Filen är trasig – den gick inte att packa upp.") from None
+        if d.unconsumed_tail:
+            raise HTTPException(413, "Filen är för stor uppackad.")
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(422, "Filen är ingen export från Tågkoll (ogiltig JSON).") from None
+    if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
+        raise HTTPException(422, "Filen är ingen export från Tågkoll.")
+    version = data.get("format_version")
+    if not isinstance(version, int) or version > EXPORT_FORMAT_VERSION:
+        raise HTTPException(422, "Exporten kommer från en nyare version av Tågkoll. Uppgradera först.")
+    if not isinstance(data.get("tables"), dict):
+        raise HTTPException(422, "Exporten saknar tabeller.")
+    return data
+
+
+def _check_import(conn: sqlite3.Connection, tables: dict) -> dict[str, tuple[list[str], list[list]]]:
+    """Kontrollerar tabellerna i en export. Okända tabeller ignoreras; kolumner måste finnas i databasen."""
+    out: dict[str, tuple[list[str], list[list]]] = {}
+    for table in EXPORT_TABLES:
+        t = tables.get(table)
+        if t is None:
+            continue
+        cols, rows = (t.get("columns"), t.get("rows")) if isinstance(t, dict) else (None, None)
+        known = table_columns(conn, table)
+        if (not isinstance(cols, list) or not isinstance(rows, list) or not cols
+                or len(set(cols)) != len(cols) or any(c not in known for c in cols)):
+            raise HTTPException(422, f"Tabellen {table} i filen har fel format.")
+        for n, row in enumerate(rows, start=1):
+            if not isinstance(row, list) or len(row) != len(cols) or not all(
+                    v is None or isinstance(v, (int, float)) or (isinstance(v, str) and len(v) <= MAX_IMPORT_TEXT)
+                    for v in row):
+                raise HTTPException(422, f"Rad {n} i tabellen {table} har fel format.")
+        out[table] = (cols, rows)
+
+    def col(table, name):
+        cols, rows = out.get(table, ([], []))
+        i = cols.index(name) if name in cols else None
+        return [r[i] for r in rows] if i is not None else []
+
+    if "trains" in out and ("ident" not in out["trains"][0]
+                            or not all(isinstance(v, str) and IDENT_RE.match(v) for v in col("trains", "ident"))):
+        raise HTTPException(422, "Filen innehåller ogiltiga tågnummer.")
+    if "cost_params" in out:
+        try:
+            cost.validate(dict(zip(col("cost_params", "key"), col("cost_params", "value"))))
+        except ValueError as e:
+            raise HTTPException(422, f"Kostnadsmodellen i filen: {e}") from None
+    if any(v not in ("admin", "inbyggd") for v in col("track_sections", "source")):
+        raise HTTPException(422, "Tabellen track_sections i filen har okänd källa.")
+    return out
+
+
+def run_import(raw: bytes, mode: str) -> dict:
+    data = _unpack_import(raw)
+    with poll_lock:
+        with db() as conn:
+            checked = _check_import(conn, data["tables"])
+            if not checked.get("trains", ([], []))[1] and mode == "replace":
+                raise HTTPException(422, "Filen innehåller inga tåg. Inget har ändrats.")
+            if mode == "replace":
+                for table in (*EXPORT_TABLES, "delay_segments"):
+                    conn.execute(f"DELETE FROM {table}")
+            counts = {}
+            for table, (cols, rows) in checked.items():
+                try:
+                    conn.executemany(f"INSERT OR REPLACE INTO {table} ({', '.join(cols)}) "
+                                     f"VALUES ({', '.join('?' * len(cols))})", rows)
+                except sqlite3.IntegrityError:  # t.ex. en obligatorisk kolumn saknas – inget sparas
+                    raise HTTPException(422, f"Tabellen {table} i filen saknar uppgifter. Inget har ändrats.") from None
+                counts[table] = len(rows)
+        recompute_all_segments()
+    log.warning("Import (%s) från export skapad %s: %s", mode, str(data.get("exported_at"))[:40], counts)
+    return {"mode": mode, "counts": counts, "exported_at": data.get("exported_at"),
+            "app_version": data.get("app_version")}
+
+
+@app.post("/api/admin/import", dependencies=admin_only)
+async def import_data(request: Request, mode: str = Query("replace", pattern="^(replace|merge)$")):
+    """Läser in en export. replace = ersätt all data, merge = lägg till och skriv över samma rader."""
+    raw = await request.body()  # storleken begränsas av SecurityMiddleware (MAX_IMPORT_UPLOAD)
+    if not raw:
+        raise HTTPException(422, "Ingen fil skickades.")
+    return await run_in_threadpool(run_import, raw, mode)
+
+
 def html_page(name: str) -> HTMLResponse:
     """Sidan med versionsnumret i skript- och stilmallsadresserna.
 
@@ -1379,4 +1515,5 @@ def admin_page():
 
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
-app.add_middleware(SecurityMiddleware, max_body=MAX_BODY, api_limiter=api_limiter)
+app.add_middleware(SecurityMiddleware, max_body=MAX_BODY, api_limiter=api_limiter,
+                   body_limits={"/api/admin/import": MAX_IMPORT_UPLOAD})

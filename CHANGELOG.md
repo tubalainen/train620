@@ -2,6 +2,12 @@
 
 Varje release får ett avsnitt `## [x.y.z] - ÅÅÅÅ-MM-DD`. Avsnittet blir releasetexten på GitHub.
 
+## [4.2.0] - 2026-12-17
+
+- **Exportera och importera all data på adminsidan.** *Ladda ner export* sparar allt i en komprimerad fil (`.json.gz`): bevakade tåg, all insamlad och importerad historik, stationsnamn, spår på sträckorna och kostnadsmodellen. Använd den som säkerhetskopia eller för att flytta Tågkoll till en annan server.
+- Filen läses in igen under samma rubrik. Välj *Ersätt all data* för att återställa exakt det som exporterades, eller *Slå ihop* för att lägga till filens innehåll i det som redan finns (där samma avgång finns i båda gäller filen). En fil som inte går att läsa in ändrar ingenting.
+- Inloggningar och besöksräknaren följer inte med i exporten. Ingen manuell åtgärd behövs vid uppgradering.
+
 ## [4.1.1] - 2026-12-08
 
 Säkerhetsuppdatering. Inga ändringar i funktioner och ingen manuell åtgärd behövs.

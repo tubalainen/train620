@@ -378,6 +378,12 @@ footer .privacy ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4p
 .import-grid textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; }
 .import-grid .field[id="import-source"] { width: 260px; max-width: 100%; }
 .poll-status { color: var(--ink-2); font-size: 13.5px; }
+.restore-form { margin-top: 16px; }
+.choice { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.choice legend { padding: 0; margin-bottom: 6px; color: var(--ink); font-weight: 600; }
+.choice label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.choice input { margin-top: 3px; accent-color: var(--accent); }
+.choice strong { color: var(--ink); font-weight: 600; }
 .poll-status.err { color: var(--critical); }
 
 /* ---------------------------------------------------------------- linjen */
