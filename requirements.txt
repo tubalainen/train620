@@ -1,9 +1,9 @@
 # Direkta beroenden och de viktigaste indirekta, låsta till kända versioner.
 # Dependabot föreslår uppdateringar och Security-arbetsflödet granskar dem dagligen.
-fastapi==0.165.1
-starlette==1.10.0
+fastapi==0.168.3
+starlette==1.11.1
 pydantic==2.14.4
-uvicorn==0.55.0
+uvicorn==0.58.0
 h11==0.16.0
 anyio==4.16.0
 tzdata==2026.6
